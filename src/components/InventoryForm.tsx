@@ -3,10 +3,11 @@ import type { InventoryItem } from '../types'
 
 type InventoryFormProps = {
   items: InventoryItem[]
-  onAdd: (item: Omit<InventoryItem, 'id'>) => void
-  onUpdate: (id: string, item: Omit<InventoryItem, 'id'>) => void
-  onDelete: (id: string) => void
+  onAdd: (item: Omit<InventoryItem, 'id'>) => Promise<boolean>
+  onUpdate: (id: string, item: Omit<InventoryItem, 'id'>) => Promise<boolean>
+  onDelete: (id: string) => Promise<boolean>
   protectedIds: string[]
+  busy: boolean
 }
 
 const sizes = ['All sizes', 'Child', 'Small', 'Medium', 'Large', 'XL']
@@ -17,6 +18,7 @@ function InventoryForm({
   onUpdate,
   onDelete,
   protectedIds,
+  busy,
 }: InventoryFormProps) {
   const [name, setName] = useState('')
   const [size, setSize] = useState('All sizes')
@@ -32,7 +34,7 @@ function InventoryForm({
     setError('')
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     const trimmedName = name.trim()
@@ -43,8 +45,8 @@ function InventoryForm({
       return
     }
 
-    if (quantity.trim() === '' || !Number.isInteger(parsedQuantity) || parsedQuantity < 0) {
-      setError('Quantity must be a whole number that is zero or greater.')
+    if (quantity.trim() === '' || !Number.isInteger(parsedQuantity) || parsedQuantity < 0 || parsedQuantity > 10000) {
+      setError('Quantity must be a whole number from 0 to 10,000.')
       return
     }
 
@@ -62,13 +64,8 @@ function InventoryForm({
 
     const details = { name: trimmedName, size, quantity: parsedQuantity }
 
-    if (editingId) {
-      onUpdate(editingId, details)
-    } else {
-      onAdd(details)
-    }
-
-    resetForm()
+    const success = editingId ? await onUpdate(editingId, details) : await onAdd(details)
+    if (success) resetForm()
   }
 
   function startEditing(item: InventoryItem) {
@@ -87,13 +84,15 @@ function InventoryForm({
             <p className="eyebrow">DONATION STOCK</p>
             <h2 id="inventory-form-title">{editingId ? 'Edit item' : 'Add an item'}</h2>
           </div>
-          <span className="form-badge">Local workspace</span>
+          
         </div>
 
         <form className="record-form" onSubmit={handleSubmit} noValidate>
           <label className="field">
             <span>Item name</span>
             <input
+              maxLength={80}
+              disabled={!!editingId && protectedIds.includes(editingId)}
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder="For example, Blanket"
@@ -103,7 +102,7 @@ function InventoryForm({
 
           <label className="field">
             <span>Size</span>
-            <select value={size} onChange={(event) => setSize(event.target.value)}>
+            <select disabled={!!editingId && protectedIds.includes(editingId)} value={size} onChange={(event) => setSize(event.target.value)}>
               {sizes.map((option) => <option key={option}>{option}</option>)}
             </select>
           </label>
@@ -114,6 +113,7 @@ function InventoryForm({
               type="number"
               min="0"
               step="1"
+              max="10000"
               value={quantity}
               onChange={(event) => setQuantity(event.target.value)}
               aria-describedby={error ? 'inventory-error' : 'quantity-help'}
@@ -124,7 +124,7 @@ function InventoryForm({
           {error && <p className="form-error" id="inventory-error" role="alert">{error}</p>}
 
           <div className="form-actions">
-            <button className="primary-button" type="submit">
+            <button className="primary-button" type="submit" disabled={busy}>
               {editingId ? 'Save changes' : 'Add to inventory'}
             </button>
             {editingId && <button className="secondary-button" type="button" onClick={resetForm}>Cancel</button>}
@@ -138,7 +138,7 @@ function InventoryForm({
             <p className="eyebrow">CURRENT DONATIONS</p>
             <h2 id="inventory-list-title">Inventory items <span className="count-pill">{items.length}</span></h2>
           </div>
-          <span className="form-badge">Sample workspace</span>
+          
         </div>
 
         {items.length === 0 ? (
@@ -160,12 +160,12 @@ function InventoryForm({
                       <td><span className={item.quantity === 0 ? 'quantity-zero' : ''}>{item.quantity}</span></td>
                       <td>
                         <div className="row-actions">
-                          <button className="small-button" type="button" onClick={() => startEditing(item)}>Edit</button>
+                          <button className="small-button" type="button" disabled={busy} onClick={() => startEditing(item)}>Edit</button>
                           <button
                             className="small-button delete-button"
                             type="button"
-                            onClick={() => onDelete(item.id)}
-                            disabled={isProtected}
+                            onClick={() => { if (window.confirm("Delete this inventory item?")) void onDelete(item.id) }}
+                            disabled={isProtected || busy}
                             title={isProtected ? 'This item is used by a family request and cannot be deleted.' : 'Delete item'}
                           >
                             {isProtected ? 'In use' : 'Delete'}
@@ -179,7 +179,7 @@ function InventoryForm({
             </table>
           </div>
         )}
-        <p className="demo-label table-note">Inventory is held in local page state for this prototype.</p>
+        <p className="demo-label table-note">Item name and size are locked while used by a pending request. Stock quantity can still be updated.</p>
       </section>
     </div>
   )

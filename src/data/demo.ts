@@ -11,7 +11,7 @@ export const demoRequests: FamilyRequest[] = [
   {
     id: 'family-a',
     label: 'Family A',
-    priority: true,
+    priority: false,
     items: [
       { itemId: 'item-blanket', quantity: 1 },
       { itemId: 'item-sweater-medium', quantity: 1 },

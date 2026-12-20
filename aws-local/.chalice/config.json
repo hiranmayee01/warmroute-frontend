@@ -1,0 +1,5 @@
+{
+  "version": "2.0",
+  "app_name": "warmroute-local",
+  "stages": {"dev": {"api_gateway_stage": "api"}}
+}

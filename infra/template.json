@@ -1,0 +1,86 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "WarmRoute - HTTPS web app and API on API Gateway and Lambda with DynamoDB storage",
+  "Parameters": {
+    "ArtifactBucket": { "Type": "String" },
+    "ArtifactKey": { "Type": "String" }
+  },
+  "Resources": {
+    "WorkspaceTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [{"AttributeName": "workspaceId", "AttributeType": "S"}],
+        "KeySchema": [{"AttributeName": "workspaceId", "KeyType": "HASH"}],
+        "SSESpecification": {"SSEEnabled": true}
+      }
+    },
+    "LambdaRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}]},
+        "ManagedPolicyArns": [{"Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"}],
+        "Policies": [{
+          "PolicyName": "WorkspaceAccess",
+          "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [{"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem"], "Resource": {"Fn::GetAtt": ["WorkspaceTable", "Arn"]}}]
+          }
+        }]
+      }
+    },
+    "Allocator": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Runtime": "python3.12",
+        "Handler": "aws_handler.lambda_handler",
+        "Role": {"Fn::GetAtt": ["LambdaRole", "Arn"]},
+        "MemorySize": 512,
+        "Timeout": 28,
+        "Code": {"S3Bucket": {"Ref": "ArtifactBucket"}, "S3Key": {"Ref": "ArtifactKey"}},
+        "Environment": {"Variables": {"TABLE_NAME": {"Ref": "WorkspaceTable"}}}
+      }
+    },
+    "AllocatorLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {"LogGroupName": {"Fn::Sub": "/aws/lambda/${Allocator}"}, "RetentionInDays": 7}
+    },
+    "HttpApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {"Name": {"Fn::Sub": "${AWS::StackName}-http"}, "ProtocolType": "HTTP"}
+    },
+    "Integration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {"Ref": "HttpApi"},
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {"Fn::GetAtt": ["Allocator", "Arn"]},
+        "PayloadFormatVersion": "2.0",
+        "TimeoutInMillis": 29000
+      }
+    },
+    "DefaultRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {"ApiId": {"Ref": "HttpApi"}, "RouteKey": "$default", "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "Integration"}]]}}
+    },
+    "LambdaPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {"Ref": "Allocator"},
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*"}
+      }
+    },
+    "DefaultStage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "DependsOn": ["DefaultRoute", "LambdaPermission", "AllocatorLogs"],
+      "Properties": {"ApiId": {"Ref": "HttpApi"}, "StageName": "$default", "AutoDeploy": true, "DefaultRouteSettings": {"ThrottlingBurstLimit": 20, "ThrottlingRateLimit": 10}}
+    }
+  },
+  "Outputs": {
+    "WebsiteUrl": {"Value": {"Fn::GetAtt": ["HttpApi", "ApiEndpoint"]}},
+    "Table": {"Value": {"Ref": "WorkspaceTable"}},
+    "Function": {"Value": {"Ref": "Allocator"}}
+  }
+}

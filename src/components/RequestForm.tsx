@@ -4,14 +4,16 @@ import type { FamilyRequest, InventoryItem } from '../types'
 type RequestFormProps = {
   requests: FamilyRequest[]
   inventory: InventoryItem[]
-  onAdd: (request: Omit<FamilyRequest, 'id'>) => void
-  onUpdate: (id: string, request: Omit<FamilyRequest, 'id'>) => void
-  onDelete: (id: string) => void
+  busy: boolean
+  onAdd: (request: Omit<FamilyRequest, 'id'>) => Promise<boolean>
+  onUpdate: (id: string, request: Omit<FamilyRequest, 'id'>) => Promise<boolean>
+  onDelete: (id: string) => Promise<boolean>
 }
 
 function RequestForm({
   requests,
   inventory,
+  busy,
   onAdd,
   onUpdate,
   onDelete,
@@ -44,8 +46,8 @@ function RequestForm({
       setError('Choose an item from inventory first.')
       return
     }
-    if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
-      setError('Each requested quantity must be a whole number of at least 1.')
+    if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1 || parsedQuantity > 10000) {
+      setError('Each requested quantity must be a whole number from 1 to 10,000.')
       return
     }
     setRequestedItems((current) => [...current, { itemId: selectedItemId, quantity: parsedQuantity }])
@@ -58,7 +60,7 @@ function RequestForm({
     setRequestedItems((current) => current.filter((item) => item.itemId !== itemId))
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const trimmedLabel = label.trim()
 
@@ -80,9 +82,8 @@ function RequestForm({
     }
 
     const details = { label: trimmedLabel, priority, items: requestedItems }
-    if (editingId) onUpdate(editingId, details)
-    else onAdd(details)
-    resetForm()
+    const success = editingId ? await onUpdate(editingId, details) : await onAdd(details)
+    if (success) resetForm()
   }
 
   function startEditing(request: FamilyRequest) {
@@ -122,13 +123,13 @@ function RequestForm({
           <form className="record-form" onSubmit={handleSubmit} noValidate>
             <label className="field">
               <span>Family name or ID</span>
-              <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="For example, Family E" autoComplete="off" />
+              <input maxLength={80} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="For example, Family E" autoComplete="off" />
               <small>Use an anonymous label. Don’t enter personal details.</small>
             </label>
 
             <label className="priority-check">
               <input type="checkbox" checked={priority} onChange={(event) => setPriority(event.target.checked)} />
-              <span><strong>Priority request</strong><small>Flag this family for volunteer review.</small></span>
+              <span><strong>Priority request</strong><small>The planner fulfils priority kits before maximising total kits.</small></span>
             </label>
 
             <div className="field">
@@ -162,7 +163,7 @@ function RequestForm({
             {error && <p className="form-error" role="alert">{error}</p>}
 
             <div className="form-actions">
-              <button className="primary-button" type="submit">{editingId ? 'Save request' : 'Add family request'}</button>
+              <button className="primary-button" type="submit" disabled={busy}>{editingId ? 'Save request' : 'Add family request'}</button>
               {editingId && <button className="secondary-button" type="button" onClick={resetForm}>Cancel</button>}
             </div>
           </form>
@@ -172,7 +173,7 @@ function RequestForm({
       <section className="panel table-panel" aria-labelledby="request-list-title">
         <div className="panel-heading">
           <div><p className="eyebrow">PENDING FAMILIES</p><h2 id="request-list-title">Family requests <span className="count-pill">{requests.length} / 12</span></h2></div>
-          <span className="form-badge">Local workspace</span>
+          
         </div>
 
         {requests.length === 0 ? (
@@ -192,14 +193,14 @@ function RequestForm({
                   ))}
                 </ul>
                 <div className="row-actions">
-                  <button type="button" className="small-button" onClick={() => startEditing(request)}>Edit</button>
-                  <button type="button" className="small-button delete-button" onClick={() => onDelete(request.id)}>Delete</button>
+                  <button type="button" className="small-button" disabled={busy} onClick={() => startEditing(request)}>Edit</button>
+                  <button type="button" className="small-button delete-button" disabled={busy} onClick={() => { if (window.confirm("Delete this pending request?")) void onDelete(request.id) }}>Delete</button>
                 </div>
               </article>
             ))}
           </div>
         )}
-        <p className="demo-label table-note">Only anonymous family labels are stored in this prototype.</p>
+        <p className="demo-label table-note">Use anonymous labels. Completed requests are saved in Packing history.</p>
       </section>
     </div>
   )

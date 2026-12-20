@@ -22,3 +22,19 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local backend data and generated deployment template
+backend/*.sqlite3*
+backend/__pycache__/
+infra/generated-template.json
+
+infra/lambda-package.zip
+
+# Local browser test screenshots
+warmroute-overview.png
+warmroute-plan.png
+warmroute-mobile.png
+
+# AWS Chalice local environment
+.venv/
+aws-local/__pycache__/
